@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VibeScreen - Screen Sharing</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="controls" class="controls">
+    <div class="control-panel">
+      <h1>🎬 VibeScreen</h1>
+      <div class="room-info">
+        <p>Room: <span id="room-id">-</span></p>
+        <button id="copy-link-btn" class="btn btn-secondary">📋 Copy Link</button>
+      </div>
+      <div class="connection-status">
+        <span id="status">Waiting for connection...</span>
+      </div>
+      <div class="button-group">
+        <button id="start-screen-btn" class="btn btn-primary">
+          🎥 Start Sharing My Screen
+        </button>
+        <button id="stop-screen-btn" class="btn btn-danger" style="display: none;">
+          ⏹️ Stop Sharing
+        </button>
+      </div>
+      <div class="info">
+        <p>💡 Press <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> to toggle controls</p>
+        <p>📺 Screens will appear in full screen below</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="videos-container" class="videos-container">
+    <!-- Remote screens will be added here -->
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
+
