@@ -121,16 +121,8 @@ socket.on('user-connected', (userId) => {
 socket.on('user-disconnected', (userId) => {
   console.log('User disconnected:', userId);
   
-  const pc = peerConnections.get(userId);
-  if (pc) {
-    pc.close();
-    peerConnections.delete(userId);
-  }
-
-  const videoEl = document.getElementById(`video-${userId}`);
-  if (videoEl) {
-    videoEl.parentElement.remove();
-  }
+  // Properly cleanup peer connection and resources
+  cleanupPeerConnection(userId);
 
   updateStatus(peerConnections.size);
   updateVideoLayout();
@@ -139,7 +131,11 @@ socket.on('user-disconnected', (userId) => {
 socket.on('offer', async ({ from, offer }) => {
   console.log('Received offer from:', from);
   
-  const pc = peerConnections.get(from) || createPeerConnection(from, false);
+  // FIX: Don't create duplicate peer connection if one already exists
+  let pc = peerConnections.get(from);
+  if (!pc) {
+    pc = createPeerConnection(from, false);
+  }
   
   await pc.setRemoteDescription(new RTCSessionDescription(offer));
   const answer = await pc.createAnswer();
@@ -173,9 +169,51 @@ socket.on('ice-candidate', async ({ from, candidate }) => {
   }
 });
 
+// FIX: New cleanup function to properly release all resources
+function cleanupPeerConnection(userId) {
+  const pc = peerConnections.get(userId);
+  if (pc) {
+    // Stop all transceivers to clean up media tracks
+    if (pc.getTransceivers) {
+      pc.getTransceivers().forEach(transceiver => {
+        if (transceiver.stop) {
+          transceiver.stop();
+        }
+      });
+    }
+
+    // Close the peer connection
+    pc.close();
+    
+    // Remove from map
+    peerConnections.delete(userId);
+  }
+
+  // Clean up video element and its stream
+  const videoEl = document.getElementById(`video-${userId}`);
+  if (videoEl) {
+    // Stop all tracks in the stream
+    if (videoEl.srcObject) {
+      videoEl.srcObject.getTracks().forEach(track => {
+        track.stop();
+      });
+      videoEl.srcObject = null;
+    }
+    
+    // Remove from DOM
+    videoEl.parentElement.remove();
+  }
+}
+
 // Create peer connection
 function createPeerConnection(userId, isInitiator) {
   console.log('Creating peer connection with:', userId, 'Initiator:', isInitiator);
+  
+  // FIX: If peer connection already exists, clean it up first
+  if (peerConnections.has(userId)) {
+    console.warn('Peer connection already exists for', userId, '- cleaning up old one');
+    cleanupPeerConnection(userId);
+  }
   
   const pc = new RTCPeerConnection(iceServers);
   peerConnections.set(userId, pc);
@@ -197,6 +235,10 @@ function createPeerConnection(userId, isInitiator) {
     if (!videoEl) {
       addVideoElement(userId, remoteStream, 'Remote Screen');
     } else {
+      // FIX: Clean up old stream before assigning new one
+      if (videoEl.srcObject) {
+        videoEl.srcObject.getTracks().forEach(track => track.stop());
+      }
       videoEl.srcObject = remoteStream;
     }
     updateVideoLayout();
@@ -216,18 +258,26 @@ function createPeerConnection(userId, isInitiator) {
   pc.onconnectionstatechange = () => {
     console.log('Connection state:', pc.connectionState);
     if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
-      const videoEl = document.getElementById(`video-${userId}`);
-      if (videoEl) {
-        videoEl.parentElement.remove();
-        updateVideoLayout();
-      }
+      // FIX: Use proper cleanup function
+      cleanupPeerConnection(userId);
+      updateVideoLayout();
     }
   };
 
-  // If initiator, create and send offer
+  // FIX: Only add negotiationneeded handler for initiator and prevent multiple calls
   if (isInitiator) {
+    let isNegotiating = false;
+    
     pc.onnegotiationneeded = async () => {
       try {
+        // Prevent multiple simultaneous negotiations
+        if (isNegotiating) {
+          console.log('Negotiation already in progress, skipping...');
+          return;
+        }
+        
+        isNegotiating = true;
+        
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         
@@ -235,8 +285,14 @@ function createPeerConnection(userId, isInitiator) {
           to: userId,
           offer: pc.localDescription
         });
+        
+        // Reset flag after a short delay
+        setTimeout(() => {
+          isNegotiating = false;
+        }, 1000);
       } catch (err) {
         console.error('Error creating offer:', err);
+        isNegotiating = false;
       }
     };
   }
@@ -287,3 +343,18 @@ function updateStatus(connectedUsers) {
   }
 }
 
+// FIX: Clean up everything when page is unloaded
+window.addEventListener('beforeunload', () => {
+  // Stop local stream
+  if (localStream) {
+    localStream.getTracks().forEach(track => track.stop());
+  }
+  
+  // Clean up all peer connections
+  peerConnections.forEach((pc, userId) => {
+    cleanupPeerConnection(userId);
+  });
+  
+  // Disconnect socket
+  socket.disconnect();
+});

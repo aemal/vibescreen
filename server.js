@@ -13,9 +13,19 @@ const rooms = new Map();
 
 io.on('connection', (socket) => {
   console.log('User connected:', socket.id);
+  
+  // FIX: Track which rooms this socket has joined for efficient cleanup
+  const userRooms = new Set();
 
   socket.on('join-room', (roomId) => {
+    // Prevent duplicate joins
+    if (userRooms.has(roomId)) {
+      console.log(`User ${socket.id} already in room ${roomId}`);
+      return;
+    }
+    
     socket.join(roomId);
+    userRooms.add(roomId);
     
     if (!rooms.has(roomId)) {
       rooms.set(roomId, new Set());
@@ -61,21 +71,27 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     console.log('User disconnected:', socket.id);
     
-    // Remove from all rooms
-    rooms.forEach((users, roomId) => {
-      if (users.has(socket.id)) {
+    // FIX: Clean up more efficiently using tracked rooms
+    userRooms.forEach(roomId => {
+      const users = rooms.get(roomId);
+      if (users) {
         users.delete(socket.id);
         socket.to(roomId).emit('user-disconnected', socket.id);
         
+        // Clean up empty rooms to prevent memory leaks
         if (users.size === 0) {
           rooms.delete(roomId);
+          console.log(`Room ${roomId} deleted (empty)`);
         }
       }
     });
+    
+    // Clear the user's room tracking
+    userRooms.clear();
   });
 });
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 3030;
 server.listen(PORT, () => {
   console.log(`\n🎬 VibeScreen server running on port ${PORT}`);
   console.log(`\n📱 Local access: http://localhost:${PORT}`);
